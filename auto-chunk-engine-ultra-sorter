@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+
+<meta charset="UTF-8" />
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+<title>Auto Chunk Engine Ultra Sorter</title>
+
+<style>
+
+:root{
+
+  --bg:#09090b;--panel:#18181b;--panel2:#27272a;--text:#f4f4f5;
+
+  --muted:#a1a1aa;--accent:#6366f1;--good:#22c55e;--warn:#facc15;--bad:#ef4444;
+
+}
+
+*{box-sizing:border-box}
+
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;background:var(--bg);color:var(--text)}
+
+header{padding:22px 16px;background:linear-gradient(135deg,#18181b,#09090b);border-bottom:1px solid var(--panel2)}
+
+main{max-width:1250px;margin:0 auto;padding:16px}
+
+h1{margin:0;font-size:1.7rem}
+
+h2{margin:0 0 10px;font-size:1.1rem}
+
+.card{background:var(--panel);border:1px solid var(--panel2);border-radius:18px;padding:15px;margin:12px 0}
+
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:12px}
+
+textarea,input,select{width:100%;background:#0f0f12;color:var(--text);border:1px solid var(--panel2);border-radius:12px;padding:10px;font-size:1rem}
+
+textarea{min-height:190px;resize:vertical}
+
+button,label.filebtn{display:inline-block;background:var(--accent);color:white;border:0;border-radius:12px;padding:10px 12px;margin:4px 4px 4px 0;font-weight:800;cursor:pointer}
+
+button.secondary{background:#3f3f46}
+
+button.good{background:var(--good);color:#052e16}
+
+button.warn{background:var(--warn);color:#422006}
+
+button.bad{background:var(--bad)}
+
+input[type=file]{display:none}
+
+.muted{color:var(--muted);font-size:.9rem}
+
+.statgrid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+
+.stat{background:#0f0f12;border:1px solid var(--panel2);border-radius:14px;padding:10px}
+
+.stat b{display:block;font-size:1.6rem}
+
+pre{white-space:pre-wrap;word-break:break-word;background:#0f0f12;border:1px solid var(--panel2);border-radius:14px;padding:12px;max-height:420px;overflow:auto}
+
+.pill{display:inline-block;background:#27272a;color:#d4d4d8;border-radius:999px;padding:4px 9px;margin:3px;font-size:.82rem}
+
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+
+.small{font-size:.82rem}
+
+</style>
+
+</head>
+
+<body>
+
+<header>
+
+  <h1>AUTO CHUNK ENGINE ULTRA SORTER V1</h1>
+
+  <div class="muted">Load huge text → clean → deduplicate → review safely → A-Z buckets → export master files.</div>
+
+</header>
+
+<main>
+
+<section class="grid">
+
+  <div class="card">
+
+    <h2>1. Load Files</h2>
+
+    <p class="muted">Use .txt, .md, .csv, .json, .jsonl, .html. PDF only works if text is selectable.</p>
+
+    <label class="filebtn" for="fileInput">CHOOSE FILES</label>
+
+    <input id="fileInput" type="file" multiple />
+
+    <button class="secondary" onclick="clearAll()">CLEAR ALL</button>
+
+    <div id="fileList" class="muted">No files loaded yet.</div>
+
+  </div>
+
+  <div class="card">
+
+    <h2>2. Paste Big Text</h2>
+
+    <textarea id="pasteBox" placeholder="Paste huge chunks here..."></textarea>
+
+    <button onclick="addPasted()">ADD PASTED TEXT</button>
+
+  </div>
+
+  <div class="card">
+
+    <h2>3. Cleaning Options</h2>
+
+    <label><input id="optUpper" type="checkbox" checked> Uppercase all text</label><br>
+
+    <label><input id="optDedupe" type="checkbox" checked> Remove exact duplicates</label><br>
+
+    <label><input id="optMin2" type="checkbox" checked> Minimum 2 words</label><br>
+
+    <label><input id="optLettersSpaces" type="checkbox"> Keep letters and spaces only</label><br>
+
+    <label><input id="optTrim" type="checkbox" checked> Trim extra spaces</label><br>
+
+    <label><input id="optAZ" type="checkbox" checked> Build A-Z buckets</label>
+
+  </div>
+
+  <div class="card">
+
+    <h2>4. Ratio Filters</h2>
+
+    <label class="small">Minimum Letter Ratio</label>
+
+    <input id="minLetterRatio" type="number" min="0" max="1" step="0.05" value="0.45">
+
+    <label class="small">Maximum Symbol Ratio</label>
+
+    <input id="maxSymbolRatio" type="number" min="0" max="1" step="0.05" value="0.35">
+
+    <label class="small">Maximum Number Ratio</label>
+
+    <input id="maxNumberRatio" type="number" min="0" max="1" step="0.05" value="0.35">
+
+  </div>
+
+  <div class="card">
+
+    <h2>5. Run Engine</h2>
+
+    <button class="good" onclick="runEngine()">RUN EVERYTHING</button>
+
+    <button class="warn" onclick="downloadReport()">SAVE REPORT</button>
+
+    <button class="secondary" onclick="copyKept()">COPY KEPT</button>
+
+    <p class="muted">Safe mode: questionable lines go to REVIEW_NOT_DELETED, not deleted forever.</p>
+
+  </div>
+
+  <div class="card">
+
+    <h2>6. Stats</h2>
+
+    <div class="statgrid">
+
+      <div class="stat"><span class="muted">RAW LINES</span><b id="sRaw">0</b></div>
+
+      <div class="stat"><span class="muted">KEPT</span><b id="sKept">0</b></div>
+
+      <div class="stat"><span class="muted">REVIEW</span><b id="sReview">0</b></div>
+
+      <div class="stat"><span class="muted">DUPES</span><b id="sDup">0</b></div>
+
+      <div class="stat"><span class="muted">A-Z USED</span><b id="sAz">0</b></div>
+
+      <div class="stat"><span class="muted">SOURCES</span><b id="sSources">0</b></div>
+
+    </div>
+
+  </div>
+
+</section>
+
+<section class="card">
+
+  <h2>7. Search Index</h2>
+
+  <div class="row">
+
+    <select id="letterFilter" onchange="renderResults()">
+
+      <option value="">ALL LETTERS</option>
+
+    </select>
+
+    <input id="searchBox" placeholder="Search kept lines..." oninput="renderResults()">
+
+  </div>
+
+  <div id="letterPills"></div>
+
+  <pre id="results">NO INDEX YET.</pre>
+
+</section>
+
+<section class="card">
+
+  <h2>8. Downloads</h2>
+
+  <button onclick="downloadText('MASTER_MERGED_KEPT.txt', state.kept.join('\n'))">MASTER_MERGED_KEPT.txt</button>
+
+  <button onclick="downloadText('REVIEW_NOT_DELETED.txt', state.review.join('\n'))">REVIEW_NOT_DELETED.txt</button>
+
+  <button onclick="downloadText('DUPLICATES_REVIEW.txt', state.duplicates.join('\n'))">DUPLICATES_REVIEW.txt</button>
+
+  <button onclick="downloadAZ()">A_Z_BUCKETS_COMBINED.txt</button>
+
+  <button onclick="downloadText('SEARCH_INDEX.json', JSON.stringify(state.index,null,2))">SEARCH_INDEX.json</button>
+
+</section>
+
+<section class="card">
+
+  <h2>9. Preview — Kept Output</h2>
+
+  <pre id="preview">NO CLEAN OUTPUT YET.</pre>
+
+</section>
+
+</main>
+
+<script>
+
+const letters="ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
+
+const state={sources:[],rawItems:[],kept:[],review:[],duplicates:[],az:{},index:[]};
+
+letters.forEach(l=>state.az[l]=[]);
+
+const letterFilter=document.getElementById("letterFilter");
+
+letters.forEach(l=>{
+
+  const o=document.createElement("option");
+
+  o.value=l;o.textContent=l;letterFilter.appendChild(o);
+
+});
+
+document.getElementById("fileInput").addEventListener("change",async e=>{
+
+  const files=Array.from(e.target.files||[]);
+
+  for(const file of files){
+
+    const text=await file.text().catch(()=>"");
+
+    state.sources.push(file.name);
+
+    state.rawItems.push({source:file.name,text});
+
+  }
+
+  updateFileList();
+
+});
+
+function addPasted(){
+
+  const box=document.getElementById("pasteBox");
+
+  const text=box.value||"";
+
+  if(!text.trim())return;
+
+  const name="PASTED_TEXT_"+(state.sources.length+1);
+
+  state.sources.push(name);
+
+  state.rawItems.push({source:name,text});
+
+  box.value="";
+
+  updateFileList();
+
+}
+
+function updateFileList(){
+
+  const el=document.getElementById("fileList");
+
+  if(!state.sources.length){el.textContent="No files loaded yet.";return;}
+
+  el.innerHTML=state.sources.map(s=>`<span class="pill">${escapeHtml(s)}</span>`).join(" ");
+
+  document.getElementById("sSources").textContent=state.sources.length;
+
+}
+
+function splitLines(text){
+
+  return String(text).replace(/\r/g,"\n").split(/\n|•|;/).map(x=>x.trim()).filter(Boolean);
+
+}
+
+function cleanLine(line){
+
+  let s=String(line).normalize("NFKC")
+
+    .replace(/[“”]/g,'"').replace(/[‘’]/g,"'")
+
+    .replace(/[—–]/g,"-");
+
+  if(document.getElementById("optLettersSpaces").checked){
+
+    s=s.replace(/[^A-Za-z\s]/g," ");
+
+  }
+
+  if(document.getElementById("optTrim").checked){
+
+    s=s.replace(/\s+/g," ").trim();
+
+  }
+
+  if(document.getElementById("optUpper").checked){
+
+    s=s.toUpperCase();
+
+  }
+
+  return s;
+
+}
+
+function ratios(line){
+
+  const total=line.length||1;
+
+  const letters=(line.match(/[A-Z]/gi)||[]).length;
+
+  const nums=(line.match(/[0-9]/g)||[]).length;
+
+  const symbols=(line.match(/[^A-Z0-9\s]/gi)||[]).length;
+
+  return {letter:letters/total,number:nums/total,symbol:symbols/total};
+
+}
+
+function reviewReason(line){
+
+  const words=line.match(/[A-Z]+(?:'[A-Z]+)?/gi)||[];
+
+  const r=ratios(line);
+
+  if(!line.trim())return "BLANK";
+
+  if(document.getElementById("optMin2").checked && words.length<2)return "LESS_THAN_TWO_WORDS";
+
+  if(!/[A-Z]/i.test(line))return "NO_LETTERS";
+
+  if(/^\d+$/.test(line.replace(/\s/g,"")))return "DIGITS_ONLY";
+
+  if(r.letter<Number(document.getElementById("minLetterRatio").value))return "LOW_LETTER_RATIO";
+
+  if(r.symbol>Number(document.getElementById("maxSymbolRatio").value))return "HIGH_SYMBOL_RATIO";
+
+  if(r.number>Number(document.getElementById("maxNumberRatio").value))return "HIGH_NUMBER_RATIO";
+
+  return "";
+
+}
+
+function firstLetter(line){
+
+  const m=line.match(/[A-Z]/i);
+
+  return m?m[0].toUpperCase():"#";
+
+}
+
+function firstWord(line){
+
+  const m=line.match(/[A-Z]+/i);
+
+  return m?m[0].toUpperCase():"";
+
+}
+
+function endingWord(line){
+
+  const w=line.match(/[A-Z]+/gi)||[];
+
+  return w.length?w[w.length-1].toUpperCase():"";
+
+}
+
+function runEngine(){
+
+  state.kept=[];state.review=[];state.duplicates=[];state.index=[];
+
+  letters.forEach(l=>state.az[l]=[]);
+
+  const seen=new Set();
+
+  let rawCount=0;
+
+  for(const item of state.rawItems){
+
+    const lines=splitLines(item.text);
+
+    for(const raw of lines){
+
+      rawCount++;
+
+      const clean=cleanLine(raw);
+
+      const reason=reviewReason(clean);
+
+      if(reason){
+
+        state.review.push(`${clean}    [${reason}]    SOURCE=${item.source}`);
+
+        continue;
+
+      }
+
+      if(document.getElementById("optDedupe").checked && seen.has(clean)){
+
+        state.duplicates.push(`${clean}    SOURCE=${item.source}`);
+
+        continue;
+
+      }
+
+      seen.add(clean);
+
+      state.kept.push(clean);
+
+      const letter=firstLetter(clean);
+
+      if(state.az[letter])state.az[letter].push(clean);
+
+      state.index.push({
+
+        letter,clean,source:item.source,
+
+        first_word:firstWord(clean),
+
+        ending_word:endingWord(clean),
+
+        word_count:(clean.match(/[A-Z]+/gi)||[]).length
+
+      });
+
+    }
+
+  }
+
+  state.kept.sort();
+
+  letters.forEach(l=>state.az[l].sort());
+
+  state.index.sort((a,b)=>a.clean.localeCompare(b.clean));
+
+  document.getElementById("sRaw").textContent=rawCount;
+
+  document.getElementById("sKept").textContent=state.kept.length;
+
+  document.getElementById("sReview").textContent=state.review.length;
+
+  document.getElementById("sDup").textContent=state.duplicates.length;
+
+  document.getElementById("sAz").textContent=letters.filter(l=>state.az[l].length).length;
+
+  document.getElementById("sSources").textContent=state.sources.length;
+
+  renderLetterPills();
+
+  renderResults();
+
+  document.getElementById("preview").textContent=state.kept.slice(0,500).join("\n")||"NO CLEAN OUTPUT.";
+
+}
+
+function renderLetterPills(){
+
+  document.getElementById("letterPills").innerHTML=letters.map(l=>`<span class="pill">${l}: ${state.az[l].length}</span>`).join(" ");
+
+}
+
+function renderResults(){
+
+  const q=document.getElementById("searchBox").value.trim().toUpperCase();
+
+  const lf=document.getElementById("letterFilter").value;
+
+  let rows=state.index;
+
+  if(lf)rows=rows.filter(r=>r.letter===lf);
+
+  if(q)rows=rows.filter(r=>r.clean.includes(q)||r.source.toUpperCase().includes(q)||r.first_word.includes(q)||r.ending_word.includes(q));
+
+  const out=rows.slice(0,700).map(r=>`[${r.letter}] ${r.clean}\n  FIRST=${r.first_word} END=${r.ending_word} WORDS=${r.word_count} SOURCE=${r.source}`).join("\n\n");
+
+  document.getElementById("results").textContent=out||"NO RESULTS.";
+
+}
+
+function downloadText(filename,text){
+
+  const blob=new Blob([text||""],{type:"text/plain;charset=utf-8"});
+
+  const url=URL.createObjectURL(blob);
+
+  const a=document.createElement("a");
+
+  a.href=url;a.download=filename;document.body.appendChild(a);a.click();a.remove();
+
+  URL.revokeObjectURL(url);
+
+}
+
+function downloadAZ(){
+
+  let out="";
+
+  for(const l of letters){
+
+    out+=`\n===== ${l} =====\n`;
+
+    out+=state.az[l].join("\n")+"\n";
+
+  }
+
+  downloadText("A_Z_BUCKETS_COMBINED.txt",out.trim());
+
+}
+
+function downloadReport(){
+
+  const report=[
+
+    "AUTO CHUNK ENGINE ULTRA SORTER PROCESS REPORT",
+
+    "DATE="+new Date().toISOString(),
+
+    "SOURCES="+state.sources.join(", "),
+
+    "RAW_LINES="+document.getElementById("sRaw").textContent,
+
+    "KEPT_UNIQUE="+state.kept.length,
+
+    "REVIEW_NOT_DELETED="+state.review.length,
+
+    "DUPLICATES="+state.duplicates.length,
+
+    "A_Z_BUCKETS_USED="+letters.filter(l=>state.az[l].length).length,
+
+    "",
+
+    "LETTER COUNTS:",
+
+    ...letters.map(l=>`${l}=${state.az[l].length}`)
+
+  ].join("\n");
+
+  downloadText("PROCESS_REPORT.txt",report);
+
+}
+
+async function copyKept(){
+
+  try{
+
+    await navigator.clipboard.writeText(state.kept.join("\n"));
+
+    alert("KEPT OUTPUT COPIED.");
+
+  }catch{
+
+    alert("Copy blocked by browser. Use download instead.");
+
+  }
+
+}
+
+function clearAll(){
+
+  state.sources=[];state.rawItems=[];state.kept=[];state.review=[];state.duplicates=[];state.index=[];
+
+  letters.forEach(l=>state.az[l]=[]);
+
+  document.getElementById("fileInput").value="";
+
+  document.getElementById("pasteBox").value="";
+
+  updateFileList();
+
+  ["sRaw","sKept","sReview","sDup","sAz","sSources"].forEach(id=>document.getElementById(id).textContent="0");
+
+  document.getElementById("results").textContent="NO INDEX YET.";
+
+  document.getElementById("preview").textContent="NO CLEAN OUTPUT YET.";
+
+  document.getElementById("letterPills").innerHTML="";
+
+}
+
+function escapeHtml(s){
+
+  return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+
+}
+
+</script>
+
+</body>
+
+</html>
