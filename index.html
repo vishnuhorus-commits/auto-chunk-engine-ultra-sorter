@@ -1,3 +1,561 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Auto Chunk Engine Ultra Sorter</title><style>body{margin:0;background:#0f1115;color:#eef2f7;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}.wrap{max-width:1180px;margin:0 auto;padding:16px}.hero,.card{background:#171a21;border:1px solid #2a3242;border-radius:18px;padding:14px;margin-bottom:14px}h1,h2,h3{margin:0 0 10px}p{margin:8px 0;color:#a6b0bf}.grid{display:grid;grid-template-columns:1fr;gap:14px}@media(min-width:980px){.grid{grid-template-columns:1.05fr .95fr}}.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:10px 0}textarea{width:100%;min-height:260px;resize:vertical;border-radius:14px;border:1px solid #2a3242;background:#0d1016;color:#eef2f7;padding:14px;font-size:15px;line-height:1.45}input[type=file],input[type=number]{border:1px solid #2a3242;border-radius:12px;background:#0d1016;color:#eef2f7;padding:10px 12px}input[type=file]{width:100%}input[type=number]{width:130px}button{appearance:none;border:none;border-radius:999px;padding:12px 16px;font-weight:700;font-size:15px;background:#77c3ff;color:#07111a;cursor:pointer}button.secondary{background:#2d3748;color:#eef2f7}button.good{background:#9af7c1;color:#07140e}button.warn{background:#ffd39a;color:#201200}label.chk,.mini{display:flex;align-items:center;gap:8px;background:#1e2430;border:1px solid #2a3242;padding:10px 12px;border-radius:12px}.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:10px}@media(min-width:760px){.stats{grid-template-columns:repeat(4,minmax(0,1fr))}}.stat{background:#1e2430;border:1px solid #2a3242;border-radius:14px;padding:12px}.stat .n{font-size:24px;font-weight:800}.small{font-size:13px;color:#a6b0bf}.out{max-height:360px;overflow:auto;white-space:pre-wrap;word-break:break-word;background:#0d1016;border:1px solid #2a3242;border-radius:14px;padding:14px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}.progressWrap{width:100%;height:18px;border-radius:999px;background:#0d1016;border:1px solid #2a3242;overflow:hidden}.progressBar{height:100%;width:0%;transition:width .2s ease;background:linear-gradient(90deg,rgba(119,195,255,.9),rgba(154,247,193,.9))}</style></head><body><div class="wrap"><div class="hero"><h1>Auto Chunk Engine Ultra Sorter</h1><p>Made for iPad reality: upload or paste large raw text, prepare once, then let <strong>AUTO RUN</strong> chew through chunk after chunk with aggressive junk filtering and light previews.</p><p class="small">Best for TXT and pasted text. For giant jobs, keep chunks around 25,000–75,000 lines.</p></div><div class="grid"><div class="card"><h2>Input</h2><div class="row"><input id="fileInput" type="file" multiple accept=".txt,text/plain"></div><textarea id="inputText" placeholder="Paste raw text here or upload TXT files."></textarea><div class="row"><div class="mini">Lines per chunk <input id="chunkSize" type="number" min="1000" step="1000" value="50000"></div><div class="mini">Auto delay ms <input id="autoDelay" type="number" min="0" step="50" value="60"></div></div><div class="row"><label class="chk"><input type="checkbox" id="uppercase" checked> UPPERCASE</label><label class="chk"><input type="checkbox" id="dedupe" checked> DEDUPE MASTER</label><label class="chk"><input type="checkbox" id="minTwoWords" checked> MIN 2 WORDS</label><label class="chk"><input type="checkbox" id="deleteReplacement" checked> DELETE �</label><label class="chk"><input type="checkbox" id="deleteCodes" checked> DELETE CODE STRINGS</label><label class="chk"><input type="checkbox" id="lettersSpacesOnly" checked> KEEP LETTERS/SPACES ONLY</label><label class="chk"><input type="checkbox" id="filterGibberish" checked> FILTER GIBBERISH</label></div><div class="row"><button class="good" onclick="prepare()">PREPARE CHUNKS</button><button onclick="runNext()">RUN NEXT CHUNK</button><button class="warn" onclick="autoRun()">AUTO RUN</button><button class="secondary" onclick="clearAll()">CLEAR</button></div><div class="progressWrap"><div id="bar" class="progressBar"></div></div><div class="stats"><div class="stat"><div class="small">Chunks</div><div id="chunks" class="n">0</div></div><div class="stat"><div class="small">Raw Lines</div><div id="raw" class="n">0</div></div><div class="stat"><div class="small">Kept Master</div><div id="kept" class="n">0</div></div><div class="stat"><div class="small">Rejected</div><div id="rejected" class="n">0</div></div></div></div><div class="card"><h2>Output</h2><div class="row"><button onclick="downloadMaster()">DOWNLOAD MASTER</button><button onclick="downloadReview()">DOWNLOAD REVIEW</button><button onclick="downloadLog()">DOWNLOAD LOG</button></div><h3>Preview</h3><div id="preview" class="out">Nothing processed yet.</div><h3>Log</h3><div id="log" class="out">Ready.</div></div></div></div><script>let lines=[],chunks=[],idx=0,master=[],review=[],seen=new Set(),logs=[];function el(id){return document.getElementById(id)}function log(s){logs.unshift('['+new Date().toLocaleTimeString()+'] '+s);el('log').textContent=logs.slice(0,200).join('\n')}function clean(s){s=String(s||'');if(el('deleteReplacement').checked)s=s.replace(/�/g,' ');if(el('deleteCodes').checked&&(/function\s*\(|const\s+|let\s+|var\s+|<script|DOCTYPE|html|css|json/i.test(s)))return'';if(el('lettersSpacesOnly').checked)s=s.replace(/[^A-Za-z\s]/g,' ');s=s.replace(/\s+/g,' ').trim();if(el('uppercase').checked)s=s.toUpperCase();return s}function bad(original,cleaned){if(!cleaned)return'EMPTY_OR_CODE';if(el('minTwoWords').checked&&cleaned.split(/\s+/).filter(Boolean).length<2)return'MIN_TWO_WORDS_FAILED';if(el('filterGibberish').checked){let len=Math.max(1,original.length),letters=(original.match(/[A-Za-z]/g)||[]).length,symbols=(original.match(/[^A-Za-z0-9\s]/g)||[]).length,nums=(original.match(/[0-9]/g)||[]).length;if(letters/len<.55)return'LOW_LETTER_RATIO';if(symbols/len>.20)return'HIGH_SYMBOL_RATIO';if(nums/len>.25)return'HIGH_NUMBER_RATIO'}return''}async function prepare(){let text=el('inputText').value||'';for(const f of Array.from(el('fileInput').files||[])){text+='\n'+await f.text()}lines=text.split(/\r?\n/);let size=+el('chunkSize').value||50000;chunks=[];for(let i=0;i<lines.length;i+=size)chunks.push(lines.slice(i,i+size));idx=0;master=[];review=[];seen=new Set();logs=[];render();log('Prepared '+chunks.length+' chunks from '+lines.length+' lines.')}function runNext(){if(idx>=chunks.length){log('All chunks complete.');return}let c=chunks[idx],kept=0,rej=0;for(let i=0;i<c.length;i++){let original=c[i],cleaned=clean(original),reason=bad(original,cleaned);if(reason){review.push('CHUNK '+(idx+1)+' LINE '+(i+1)+' '+reason+' '+original);rej++;continue}if(el('dedupe').checked&&seen.has(cleaned))continue;seen.add(cleaned);master.push(cleaned);kept++}idx++;master.sort();render();log('Chunk '+idx+'/'+chunks.length+' complete. Kept '+kept+', review '+rej+'.')}async function autoRun(){while(idx<chunks.length){runNext();await new Promise(r=>setTimeout(r,+el('autoDelay').value||60))}log('AUTO RUN COMPLETE.')}function render(){el('chunks').textContent=idx+'/'+chunks.length;el('raw').textContent=lines.length;el('kept').textContent=master.length;el('rejected').textContent=review.length;el('preview').textContent=master.slice(0,1000).join('\n')||'Nothing processed yet.';el('bar').style.width=chunks.length?Math.round(idx/chunks.length*100)+'%':'0%'}function dl(name,text){let b=new Blob([text],{type:'text/plain'}),u=URL.createObjectURL(b),a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000)}function downloadMaster(){dl('AUTO_CHUNK_MASTER.txt',master.join('\n'))}function downloadReview(){dl('AUTO_CHUNK_REVIEW.txt',review.join('\n'))}function downloadLog(){dl('AUTO_CHUNK_PROCESS_LOG.txt',logs.join('\n'))}function clearAll(){lines=[];chunks=[];idx=0;master=[];review=[];seen=new Set();logs=[];el('inputText').value='';el('fileInput').value='';render();log('Cleared.')}render();</script></body></html>
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>HORUS Auto Chunk Alliteration Engine — HP + iPad</title>
+<style>
+  :root{--bg:#041515;--panel:#0b2322;--ink:#fff4d2;--muted:#9bb8b0;--line:#5b4a25;--accent:#f4d67b;--good:#86efac;--warn:#ffd18a;--bad:#fca5a5;--button:#143230;}
+  *{box-sizing:border-box} body{margin:0;background:radial-gradient(circle at 50% -10%,#174a45 0,transparent 38%),linear-gradient(180deg,#071d1c,#020b0c);color:var(--ink);font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;line-height:1.45}
+  header{padding:28px 20px;border-bottom:1px solid var(--line);background:rgba(6,25,24,.91);position:sticky;top:0;z-index:3;backdrop-filter:blur(8px)}
+  h1{margin:0;font-size:clamp(1.45rem,2.5vw,2.35rem);letter-spacing:.02em} .tag{color:var(--accent);font-weight:700}.sub{color:var(--muted);margin:.45rem 0 0;max-width:980px}
+  main{max-width:1180px;margin:0 auto;padding:20px}.grid{display:grid;grid-template-columns:repeat(12,1fr);gap:16px}.card{grid-column:span 12;background:rgba(11,35,34,.94);border:1px solid var(--line);border-radius:16px;padding:18px;box-shadow:0 10px 24px rgba(0,0,0,.22)}
+  @media(min-width:900px){.half{grid-column:span 6}.third{grid-column:span 4}.twoThird{grid-column:span 8}}
+  h2{margin:.1rem 0 1rem;font-size:1.1rem}.small{font-size:.9rem;color:var(--muted)}
+  button,label.btn{appearance:none;border:1px solid #4b5563;background:var(--button);color:var(--ink);border-radius:12px;padding:10px 13px;font-weight:750;cursor:pointer;display:inline-flex;gap:8px;align-items:center;margin:5px 6px 5px 0;text-decoration:none}
+  button:hover,label.btn:hover{border-color:#9ca3af} button.primary{background:#172554;border-color:#60a5fa} button.good{background:#064e3b;border-color:#34d399} button.warn{background:#713f12;border-color:#facc15} button.bad{background:#7f1d1d;border-color:#f87171}
+  input[type=file]{display:none}.drop{border:2px dashed #475569;border-radius:16px;padding:18px;text-align:center;background:rgba(15,23,42,.66)}
+  textarea{width:100%;min-height:220px;background:#031110;color:#eaf4ec;border:1px solid #345652;border-radius:12px;padding:12px;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.88rem;white-space:pre;resize:vertical}
+  table{width:100%;border-collapse:collapse;font-size:.88rem} th,td{border-bottom:1px solid #263244;padding:8px;text-align:left;vertical-align:top} th{color:#bfdbfe;position:sticky;top:110px;background:#111827;z-index:2}.pill{display:inline-block;border:1px solid #475569;border-radius:999px;padding:2px 8px;margin:2px;color:#dbeafe;background:#0f172a}.ok{color:var(--good)}.warnText{color:var(--warn)}.badText{color:var(--bad)}
+  .stat{font-size:1.45rem;font-weight:900}.mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}.checkrow{display:flex;flex-wrap:wrap;gap:12px}.checkrow label{border:1px solid #345652;border-radius:999px;padding:7px 10px;background:#031110}.footer{color:var(--muted);font-size:.85rem;margin-top:18px}.notice{border:1px solid #8b6a2b;background:#251c08;color:#ffe7a4;border-radius:12px;padding:10px 12px;margin-top:12px}.wideInput{min-height:170px;margin-top:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>HORUS <span class="tag">AUTO CHUNK ALLITERATION ENGINE</span></h1>
+  <p class="sub">A real offline engine for HP Windows and iPad: cleans large text in safe chunks, finds repeated starting letters and spoken sounds, de-duplicates results, builds A–Z and sound indexes, and preserves review lines.</p>
+  <div class="notice"><b>Important:</b> download this file and open it in Safari, Chrome, or Edge. A file preview may show the design while blocking its buttons and processing engine.</div>
+</header>
+<main class="grid">
+  <section class="card twoThird">
+    <h2>1) Paste text, load files, or choose a folder</h2>
+    <div class="drop">
+      <label class="btn primary" for="filePicker">Choose Files</label>
+      <input id="filePicker" type="file" multiple accept=".txt,.rtf,.csv,.md,.log,.json,.html,.htm" />
+      <label class="btn primary" for="folderPicker">Choose Folder</label>
+      <input id="folderPicker" type="file" webkitdirectory directory multiple />
+      <p class="small">HP: choose files or a folder. iPad: choose files or paste text. ZIP files must be extracted first.</p>
+    </div>
+    <textarea id="pasteInput" class="wideInput" spellcheck="false" placeholder="Paste phrases here — one phrase per line."></textarea>
+    <div class="checkrow" style="margin-top:12px">
+      <label><input id="stripRtf" type="checkbox" checked> Strip RTF formatting</label>
+      <label><input id="dedupe" type="checkbox" checked> Remove exact duplicates</label>
+      <label><input id="ignoreStop" type="checkbox" checked> Ignore tiny connector words</label>
+      <label><input id="vowels" type="checkbox"> Count vowel-starts</label>
+      <label><input id="keepAllLines" type="checkbox"> Keep non-alliteration lines too</label>
+      <label>Minimum matching starts
+        <select id="minMatches" style="margin-left:6px;background:#031110;color:#fff4d2;border:1px solid #345652;border-radius:8px;padding:4px">
+          <option value="2" selected>2 words</option>
+          <option value="3">3 words</option>
+          <option value="4">4 words</option>
+        </select>
+      </label>
+      <label>Lines per chunk
+        <input id="chunkSize" type="number" min="1000" step="1000" value="25000" style="width:100px;margin-left:6px;background:#031110;color:#fff4d2;border:1px solid #345652;border-radius:8px;padding:4px">
+      </label>
+    </div>
+    <div style="margin-top:12px">
+      <button class="good" id="processBtn">FIND ALLITERATIONS NOW</button>
+      <button id="demoBtn">LOAD + RUN WORKING DEMO</button>
+      <button class="bad" id="clearBtn">Clear</button>
+    </div>
+  </section>
+
+  <section class="card third">
+    <h2>Batch status</h2>
+    <div><span class="stat" id="fileCount">0</span><span class="small"> files loaded</span></div>
+    <div><span class="stat" id="lineCount">0</span><span class="small"> clean phrases checked</span></div>
+    <div><span class="stat ok" id="phoneticCount">0</span><span class="small"> alliterations found</span></div>
+    <div><span class="stat warnText" id="mismatchCount">0</span><span class="small"> graphic/sound mismatches</span></div>
+    <p id="status" class="small">Ready.</p>
+  </section>
+
+  <section class="card">
+    <h2>2) Download or copy outputs</h2>
+    <button class="primary" id="zipBtn" disabled>Download Full ZIP</button>
+    <button id="phoneticTxtBtn" disabled>Download Master PHONETIC TXT</button>
+    <button id="graphicTxtBtn" disabled>Download Master GRAPHIC TXT</button>
+    <button id="azTxtBtn" disabled>Download A–Z Combined TXT</button>
+    <button id="soundTxtBtn" disabled>Download SOUND Combined TXT</button>
+    <button id="csvBtn" disabled>Download Dual Index CSV</button>
+    <button id="mismatchBtn" disabled>Download Mismatch Review CSV</button>
+    <button id="reviewBtn" disabled>Download Review Not Deleted</button>
+    <button id="duplicatesBtn" disabled>Download Duplicates</button>
+    <button id="logBtn" disabled>Download Process Log TXT</button>
+    <button class="good" id="copyBtn" disabled>Copy Selected Output</button>
+    <button class="warn" id="folderSaveBtn" disabled>Save All to Folder</button>
+    <p class="small">The ZIP contains the master alliterations, A–Z buckets, spoken-sound buckets, mismatch review, and process log. If a download is blocked by a preview, open the downloaded HTML in Safari, Chrome, or Edge.</p>
+    <select id="outputSelect" style="width:100%;padding:9px;border-radius:10px;background:#020617;color:#e5e7eb;border:1px solid #334155;margin:8px 0">
+      <option value="readme">README_NEXT_STEPS.txt</option>
+      <option value="phoneticMaster">MASTER_ALLITERATIONS_PHONETIC.txt</option>
+      <option value="graphicMaster">MASTER_ALLITERATIONS_GRAPHIC.txt</option>
+      <option value="dualCsv">MASTER_DUAL_GRAPHIC_PHONETIC_INDEX.csv</option>
+      <option value="mismatchCsv">PHONETIC_MISMATCH_REVIEW.csv</option>
+      <option value="trueAudioCsv">TRUE_AUDIO_EXTRA_MATCHES.csv</option>
+      <option value="falseGraphicCsv">FALSE_GRAPHIC_REVIEW.csv</option>
+      <option value="reviewTxt">REVIEW_NOT_DELETED.txt</option>
+      <option value="duplicatesTxt">EXACT_DUPLICATES.txt</option>
+      <option value="azCombined">A_Z_COMBINED.txt</option>
+      <option value="soundCombined">PHONETIC_SOUND_COMBINED.txt</option>
+      <option value="log">PROCESS_LOG.txt</option>
+    </select>
+    <textarea id="outputBox" spellcheck="false" placeholder="Outputs will appear here after processing."></textarea>
+  </section>
+
+  <section class="card half">
+    <h2>3) Live verifier preview</h2>
+    <textarea id="testInput" style="min-height:100px" spellcheck="false">Pneumatic parade of night knights
+Chef chair cyclone cold
+Wrath wrote righteous rhymes
+Phone phantom phrases flow</textarea>
+    <button id="verifyBtn">Verify This Text</button>
+    <div id="preview" style="overflow:auto;max-height:420px;margin-top:10px"></div>
+  </section>
+
+  <section class="card half">
+    <h2>Sound rules built in</h2>
+    <p class="small">V3 is local and offline. It uses a compact rule engine plus hand-coded exceptions. A future V4 can load a full CMUdict file for dictionary-grade phonemes.</p>
+    <div>
+      <span class="pill">KN/GN/PN → N</span>
+      <span class="pill">WR/RH → R</span>
+      <span class="pill">PS → S</span>
+      <span class="pill">PH → F</span>
+      <span class="pill">CH → CH / SH / K</span>
+      <span class="pill">C + E/I/Y → S</span>
+      <span class="pill">C hard → K</span>
+      <span class="pill">G soft → J</span>
+      <span class="pill">X initial → Z</span>
+      <span class="pill">QU → KW</span>
+    </div>
+    <p class="footer">Important: this does not replace folder routing. Folder routing stays graphic A–Z. The phonetic sound key is a second index for true spoken alliteration.</p>
+  </section>
+
+  <section class="card">
+    <h2>Results table</h2>
+    <div id="tableWrap" style="overflow:auto;max-height:520px"><p class="small">No run yet.</p></div>
+  </section>
+</main>
+<script>
+'use strict';
+
+const STOPWORDS = new Set('A AN AND ARE AS AT BE BUT BY FOR FROM HAS HAVE HE HER HIS I IN IS IT ITS ME MY OF ON OR OUR SHE THE THEIR THEY THIS TO WAS WE WERE WITH YOU YOUR'.split(' '));
+const VOWELS = new Set(['A','E','I','O','U']);
+const CH_SH = new Set('CHEF CHIFFON CHAGRIN CHAMPAGNE CHARLATAN CHAUFFEUR CHIC CHICANERY CHIVALRY MACHINE MUSTACHE PARACHUTE'.split(' '));
+const CH_K = new Set('CHAOS CHARACTER CHARISMA CHEMICAL CHEMIST CHEMISTRY CHIRO CHIROPRACTOR CHLORINE CHOIR CHOLERA CHORD CHOREOGRAPH CHORUS CHRIST CHRISTIAN CHRONIC CHRONICLE CHROME CHRYSALIS ECHO EPOCH ORCHID PSYCHE SCHOOL SCHOLAR SCHISM'.split(' '));
+const HARD_G = new Set('GELDING GET GIFT GIG GILD GILL GILT GIRL GIVE GEAR GEESE GEEK GEEZER GEYSER'.split(' '));
+const SOFT_G = new Set('GIANT GIRAFFE GINGER GYM GYPSY GERM GESTURE GEL GEM GENIE GENTLE GEOLOGY'.split(' '));
+const OVERRIDES = new Map(Object.entries({
+  'KNIGHT':'N','KNIGHTS':'N','KNEE':'N','KNEES':'N','KNEW':'N','KNIFE':'N','KNIVES':'N','KNOW':'N','KNOWN':'N','KNOWLEDGE':'N',
+  'NIGHT':'N','NIGHTS':'N','PNEUMATIC':'N','PNEUMONIA':'N','PNEUMA':'N','GNOME':'N','GNOSTIC':'N','GNARLY':'N','GNASH':'N',
+  'PSALM':'S','PSALMS':'S','PSYCHE':'S','PSYCHIC':'S','PSYCHOLOGY':'S','PSEUDO':'S',
+  'WRAP':'R','WRAPS':'R','WRATH':'R','WRITE':'R','WRITES':'R','WROTE':'R','WRITTEN':'R','WRONG':'R','WREN':'R','WRESTLE':'R',
+  'PHONE':'F','PHONES':'F','PHONETIC':'F','PHANTOM':'F','PHRASE':'F','PHRASES':'F','PHARAOH':'F',
+  'CHEF':'SH','CHEFS':'SH','CHAIR':'CH','CHAIRS':'CH','CHIEF':'CH','CHILD':'CH','CHURN':'CH','CHURCH':'CH','CHOSEN':'CH',
+  'CYCLONE':'S','CYCLE':'S','CYBER':'S','CELL':'S','CENTER':'S','CENTRE':'S','CERTAIN':'S','CITY':'S','CIVIL':'S',
+  'COLD':'K','COSMIC':'K','CHRIST':'K','CHRISTOS':'K','CHAOS':'K','CHEMICAL':'K','CHORUS':'K','CHOIR':'K',
+  'ONE':'W','ONCE':'W','UNIT':'Y','UNION':'Y','UNIQUE':'Y','UNIVERSE':'Y','UNIVERSAL':'Y','EUROPE':'Y','EULOGY':'Y','EUPHORIA':'Y','USE':'Y','USER':'Y',
+  'HONEST':'VOWEL','HONOR':'VOWEL','HONOUR':'VOWEL','HOUR':'VOWEL','HEIR':'VOWEL','HERB':'VOWEL'
+}));
+
+let loadedFiles = [];
+let outputs = null;
+let lastRows = [];
+let lastReviewLines = [];
+let lastDuplicates = [];
+
+const $ = id => document.getElementById(id);
+function setStatus(msg){ $('status').textContent = msg; }
+function esc(s){ return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function stripDiacritics(s){ return s.normalize('NFD').replace(/[\u0300-\u036f]/g,''); }
+function stripRtf(text){
+  return text
+    .replace(/\{\\\*?\\[^{}]+}|[{}]/g,' ')
+    .replace(/\\'[0-9a-fA-F]{2}/g,' ')
+    .replace(/\\par[d]?/g,'\n')
+    .replace(/\\tab/g,' ')
+    .replace(/\\[a-zA-Z]+-?\d* ?/g,' ')
+    .replace(/\s+\n/g,'\n');
+}
+function cleanPhrase(raw){
+  let s = stripDiacritics(String(raw || ''));
+  s = s.replace(/[’‘`]/g,"'").replace(/[“”]/g,'"');
+  s = s.replace(/https?:\/\/\S+/gi,' ');
+  s = s.replace(/[_=~|<>\[\]{}()*^@#$%+\\/]+/g,' ');
+  s = s.replace(/[^A-Za-z\s'\-.,;:!?]/g,' ');
+  s = s.replace(/[.,;:!?]+/g,' ');
+  s = s.replace(/[\-']/g,' ');
+  s = s.replace(/\s+/g,' ').trim().toUpperCase();
+  return s;
+}
+function splitCandidateLines(text){
+  return text.split(/\r?\n|[.!?]+/).map(x => x.trim()).filter(Boolean);
+}
+function wordsOf(phrase){
+  return cleanPhrase(phrase).split(/\s+/).filter(w => /^[A-Z]+$/.test(w));
+}
+function graphicInitial(word){ return (word && /^[A-Z]/.test(word)) ? word[0] : ''; }
+function isVowelKey(k){ return k === 'VOWEL' || VOWELS.has(k); }
+function getPhoneticInitial(rawWord){
+  let word = cleanPhrase(rawWord).split(/\s+/)[0] || '';
+  if (!word) return '';
+  if (OVERRIDES.has(word)) return OVERRIDES.get(word);
+
+  if (/^(KN|GN|PN)/.test(word)) return 'N';
+  if (/^WR/.test(word)) return 'R';
+  if (/^RH/.test(word)) return 'R';
+  if (/^PS/.test(word)) return 'S';
+  if (/^WH/.test(word)) return 'W';
+  if (/^PH/.test(word)) return 'F';
+  if (/^TH/.test(word)) return 'TH';
+  if (/^SH/.test(word)) return 'SH';
+  if (/^QU/.test(word)) return 'KW';
+  if (/^X/.test(word)) return 'Z';
+
+  if (/^CH/.test(word)) {
+    if (CH_SH.has(word)) return 'SH';
+    if (CH_K.has(word) || /^CHR/.test(word) || /^CHL/.test(word) || /^CHEM/.test(word) || /^CHOR/.test(word)) return 'K';
+    return 'CH';
+  }
+  if (/^SCH/.test(word)) {
+    if (/^SCH(O|A|U|R|L)/.test(word)) return 'SK';
+    return 'SH';
+  }
+  if (/^C/.test(word)) {
+    if (/^C[EIY]/.test(word)) return 'S';
+    return 'K';
+  }
+  if (/^G/.test(word)) {
+    if (SOFT_G.has(word)) return 'J';
+    if (HARD_G.has(word)) return 'G';
+    if (/^G[EIY]/.test(word)) return 'J';
+    return 'G';
+  }
+  if (/^J/.test(word)) return 'J';
+  if (/^[AEIOU]/.test(word)) return 'VOWEL';
+  return word[0];
+}
+function significantWords(words){
+  if (!$('ignoreStop').checked) return words;
+  return words.filter(w => !STOPWORDS.has(w) && w.length > 1);
+}
+function dominantGroup(words, keyFn){
+  const map = new Map();
+  for (const w of words) {
+    const k = keyFn(w);
+    if (!k) continue;
+    if (!$('vowels').checked && isVowelKey(k)) continue;
+    if (!map.has(k)) map.set(k, []);
+    map.get(k).push(w);
+  }
+  let bestKey = '', bestWords = [];
+  for (const [k, arr] of map.entries()) {
+    if (arr.length > bestWords.length) { bestKey = k; bestWords = arr; }
+  }
+  return { key: bestKey, words: bestWords, count: bestWords.length, groups: map };
+}
+function analyzePhrase(rawPhrase, sourceFile='MANUAL_TEST', lineNo=1){
+  const clean = cleanPhrase(rawPhrase);
+  const allWords = wordsOf(clean);
+  const sig = significantWords(allWords);
+  if (allWords.length < 2 || sig.length < 2) return null;
+  const graphic = dominantGroup(sig, graphicInitial);
+  const phonetic = dominantGroup(sig, getPhoneticInitial);
+  const minMatches = Math.max(2, parseInt($('minMatches')?.value || '2', 10));
+  const graphicCandidate = graphic.count >= minMatches;
+  const phoneticCandidate = phonetic.count >= minMatches;
+  const firstWord = sig[0] || allWords[0] || '';
+  const firstGraphic = graphicInitial(firstWord);
+  const firstPhonetic = getPhoneticInitial(firstWord);
+  const perWord = sig.map(w => ({word:w, graphic:graphicInitial(w), phonetic:getPhoneticInitial(w)}));
+  const wordMismatch = perWord.some(x => x.graphic && x.phonetic && x.graphic !== x.phonetic && !(x.graphic === 'C' && ['K','S','CH'].includes(x.phonetic)));
+  const falseGraphic = graphicCandidate && !phoneticCandidate;
+  const trueAudioExtra = phoneticCandidate && !graphicCandidate;
+  const flags = [];
+  if (graphicCandidate) flags.push('GRAPHIC_MATCH');
+  if (phoneticCandidate) flags.push('PHONETIC_MATCH');
+  if (trueAudioExtra) flags.push('TRUE_AUDIO_EXTRA');
+  if (falseGraphic) flags.push('FALSE_GRAPHIC_REVIEW');
+  if (wordMismatch || graphic.key !== phonetic.key) flags.push('GRAPHIC_SOUND_MISMATCH');
+  return {
+    sourceFile,lineNo,rawPhrase:String(rawPhrase).trim(),clean,allWords,sig,graphic,phonetic,
+    graphicCandidate,phoneticCandidate,firstWord,firstGraphic,firstPhonetic,perWord,wordMismatch,falseGraphic,trueAudioExtra,flags
+  };
+}
+function csvEscape(v){ const s = String(v ?? ''); return /[",\n]/.test(s) ? '"' + s.replace(/"/g,'""') + '"' : s; }
+function rowsToCsv(rows, kind='main'){
+  const header = ['KEPT_PHRASE','GRAPHIC_LETTER','PHONETIC_SOUND_KEY','GRAPHIC_MATCH_WORDS','PHONETIC_MATCH_WORDS','FIRST_WORD','FIRST_WORD_GRAPHIC','FIRST_WORD_SOUND','FLAGS','SOURCE_FILE','LINE_NO','WORD_SOUND_MAP'];
+  const lines = [header.join(',')];
+  for (const r of rows) {
+    lines.push([
+      r.clean,
+      r.graphic.key,
+      r.phonetic.key,
+      r.graphic.words.join(' '),
+      r.phonetic.words.join(' '),
+      r.firstWord,
+      r.firstGraphic,
+      r.firstPhonetic,
+      r.flags.join('|'),
+      r.sourceFile,
+      r.lineNo,
+      r.perWord.map(x => `${x.word}:${x.graphic}->${x.phonetic}`).join(' ')
+    ].map(csvEscape).join(','));
+  }
+  return lines.join('\n');
+}
+function groupTxt(rows, key, title){
+  const groups = new Map();
+  for (const r of rows) {
+    const k = key === 'phonetic' ? r.phonetic.key : r.graphic.key;
+    if (!k) continue;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(r.clean);
+  }
+  const parts = [title, 'Generated: ' + new Date().toLocaleString(), ''];
+  [...groups.keys()].sort().forEach(k => {
+    parts.push(`[${k}]`);
+    [...new Set(groups.get(k))].sort().forEach(line => parts.push(line));
+    parts.push('');
+  });
+  return parts.join('\n');
+}
+function perLetterTxt(rows){
+  const groups = new Map();
+  for (let c=65;c<=90;c++) groups.set(String.fromCharCode(c), []);
+  for (const r of rows) {
+    const k = r.graphic.key || (r.clean[0] || '#');
+    if (groups.has(k)) groups.get(k).push(r.clean);
+  }
+  const parts = ['A_Z_COMBINED — GRAPHIC FOLDER SORT', 'Generated: ' + new Date().toLocaleString(), ''];
+  for (let c=65;c<=90;c++) {
+    const k = String.fromCharCode(c);
+    parts.push(`[${k}]`);
+    [...new Set(groups.get(k))].sort().forEach(line => parts.push(line));
+    parts.push('');
+  }
+  return parts.join('\n');
+}
+function perSoundTxt(rows){
+  return groupTxt(rows, 'phonetic', 'PHONETIC_SOUND_COMBINED — TRUE AUDIO SORT');
+}
+function buildReadme(summary){
+  return `HORUS AUTO CHUNK ALLITERATION ENGINE — RUN SUMMARY\n\nWhat this run did:\n- Cleaned text in browser-safe chunks.\n- Found repeated written-letter and spoken-sound starts.\n- Preserved non-matching lines for review.\n- Preserved exact duplicate occurrences separately.\n- Built graphic A-Z and phonetic sound indexes.\n\nCounts:\n- Sources loaded: ${summary.files}\n- Clean phrases checked: ${summary.lines}\n- Alliterations found: ${summary.alliterations}\n- Phonetic matches: ${summary.phonetic}\n- Review lines preserved: ${summary.review}\n- Duplicate occurrences preserved: ${summary.duplicates}\n- Graphic/sound mismatches: ${summary.mismatch}\n\nSafety rule:\nDo not delete originals. Review outputs before any master promotion.\n`;
+}
+async function loadFiles(fileList){
+  loadedFiles = Array.from(fileList || []).filter(f => /\.(txt|rtf|csv|md|log|json|html?)$/i.test(f.name) || /^text\//.test(f.type));
+  $('fileCount').textContent = loadedFiles.length;
+  setStatus(`Loaded ${loadedFiles.length} readable files. ZIP files should be extracted first.`);
+}
+$('filePicker').addEventListener('change', e => loadFiles(e.target.files));
+$('folderPicker').addEventListener('change', e => loadFiles(e.target.files));
+async function runSafely(){
+  try { await processBatch(); }
+  catch (error) {
+    console.error(error);
+    $('processBtn').disabled = false;
+    setStatus('Processing stopped: ' + (error?.message || String(error)));
+  }
+}
+$('clearBtn').addEventListener('click', () => { loadedFiles=[]; outputs=null; lastRows=[]; lastReviewLines=[]; lastDuplicates=[]; $('pasteInput').value=''; $('filePicker').value=''; $('folderPicker').value=''; $('fileCount').textContent='0'; $('lineCount').textContent='0'; $('phoneticCount').textContent='0'; $('mismatchCount').textContent='0'; $('outputBox').value=''; $('tableWrap').innerHTML='<p class="small">No run yet.</p>'; enableOutputs(false); setStatus('Cleared.'); });
+$('demoBtn').addEventListener('click', async () => {
+  $('pasteInput').value = [
+    'BRILLIANT BRAINS BUILD BREATHTAKING BRIDGES',
+    'PNEUMATIC PARADE OF NIGHT KNIGHTS',
+    'PHONE PHANTOM PHRASES FLOW',
+    'WRATH WROTE RIGHTEOUS RHYMES',
+    'CHEF CHAIR CYCLONE COLD',
+    'THIS ORDINARY LINE SHOULD GO TO REVIEW',
+    'BRILLIANT BRAINS BUILD BREATHTAKING BRIDGES'
+  ].join('\n');
+  await runSafely();
+});
+$('verifyBtn').addEventListener('click', () => {
+  const rows = $('testInput').value.split(/\n+/).map((line,i)=>analyzePhrase(line,'MANUAL_VERIFY',i+1)).filter(Boolean);
+  renderPreview(rows);
+});
+$('processBtn').addEventListener('click', runSafely);
+async function processBatch(){
+  const sources = [];
+  const pasted = $('pasteInput').value.trim();
+  if (pasted) sources.push({name:'PASTED_TEXT', text:pasted});
+  for (const f of loadedFiles) {
+    const name = f.webkitRelativePath || f.name;
+    if (/\.(zip|7z|rar)$/i.test(name)) continue;
+    sources.push({name, text:await f.text()});
+  }
+  if (!sources.length) { setStatus('Paste text or choose readable files first.'); return; }
+  setStatus('Preparing alliteration scan...');
+  $('processBtn').disabled = true;
+  const rows = [];
+  const reviewLines = [];
+  const duplicates = [];
+  const seen = new Set();
+  let cleanLineCount = 0;
+  let processedRaw = 0;
+  const chunkSize = Math.max(1000, parseInt($('chunkSize').value || '25000', 10));
+  for (let sourceIndex = 0; sourceIndex < sources.length; sourceIndex++) {
+    const source = sources[sourceIndex];
+    const name = source.name;
+    let text = source.text;
+    if ($('stripRtf').checked || /\.rtf$/i.test(name)) text = stripRtf(text);
+    const lines = splitCandidateLines(text);
+    for (let start = 0; start < lines.length; start += chunkSize) {
+      const chunk = lines.slice(start, start + chunkSize);
+      for (let offset = 0; offset < chunk.length; offset++) {
+        const lineNo = start + offset + 1;
+        const line = chunk[offset];
+        processedRaw++;
+        const row = analyzePhrase(line, name, lineNo);
+        if (!row) {
+          if (String(line).trim()) reviewLines.push(`${name}\t${lineNo}\tTOO_SHORT_OR_NOISE\t${String(line).trim()}`);
+          continue;
+        }
+        cleanLineCount++;
+        const isAlliteration = row.graphicCandidate || row.phoneticCandidate;
+        if (!isAlliteration) reviewLines.push(`${name}\t${lineNo}\tNO_REPEATED_INITIAL\t${row.clean}`);
+        if (!isAlliteration && !$('keepAllLines').checked) continue;
+        const key = row.clean;
+        if ($('dedupe').checked && seen.has(key)) {
+          duplicates.push(`${name}\t${lineNo}\t${row.clean}`);
+          continue;
+        }
+        seen.add(key);
+        rows.push(row);
+      }
+      setStatus(`Scanning source ${sourceIndex + 1}/${sources.length}: ${processedRaw.toLocaleString()} raw lines checked; ${rows.length.toLocaleString()} kept so far...`);
+      await new Promise(resolve => setTimeout(resolve, 0));
+    }
+  }
+  finishRows(rows, sources.length, cleanLineCount, reviewLines, duplicates);
+  $('processBtn').disabled = false;
+}
+function finishRows(rows, fileCount, cleanLineCount, reviewLines=[], duplicates=[]){
+  lastRows = rows;
+  lastReviewLines = reviewLines;
+  lastDuplicates = duplicates;
+  const phoneticRows = rows.filter(r => r.phoneticCandidate);
+  const graphicRows = rows.filter(r => r.graphicCandidate);
+  const alliterationRows = rows.filter(r => r.graphicCandidate || r.phoneticCandidate);
+  const mismatchRows = rows.filter(r => r.flags.includes('GRAPHIC_SOUND_MISMATCH'));
+  const trueAudioRows = rows.filter(r => r.trueAudioExtra);
+  const falseGraphicRows = rows.filter(r => r.falseGraphic);
+  const summary = {files:fileCount, lines:cleanLineCount, rows:rows.length, alliterations:alliterationRows.length, phonetic:phoneticRows.length, review:reviewLines.length, duplicates:duplicates.length, mismatch:mismatchRows.length};
+  outputs = {
+    readme: buildReadme(summary),
+    phoneticMaster: groupTxt(phoneticRows,'phonetic','MASTER_ALLITERATIONS_PHONETIC — TRUE AUDIO INDEX'),
+    graphicMaster: groupTxt(graphicRows,'graphic','MASTER_ALLITERATIONS_GRAPHIC — WRITTEN LETTER INDEX'),
+    dualCsv: rowsToCsv(rows),
+    mismatchCsv: rowsToCsv(mismatchRows),
+    trueAudioCsv: rowsToCsv(trueAudioRows),
+    falseGraphicCsv: rowsToCsv(falseGraphicRows),
+    reviewTxt: ['REVIEW_NOT_DELETED','SOURCE\tLINE\tREASON\tRAW_OR_CLEAN_TEXT','',...reviewLines].join('\n'),
+    duplicatesTxt: ['EXACT_DUPLICATE_OCCURRENCES','SOURCE\tLINE\tNORMALIZED_TEXT','',...duplicates].join('\n'),
+    azCombined: perLetterTxt(rows),
+    soundCombined: perSoundTxt(phoneticRows),
+    log: `PROCESS_LOG\nGenerated: ${new Date().toLocaleString()}\nSources loaded: ${summary.files}\nClean phrases checked: ${summary.lines}\nAlliterations found: ${summary.alliterations}\nRows exported: ${summary.rows}\nPhonetic matches: ${summary.phonetic}\nReview lines preserved: ${summary.review}\nDuplicate occurrences preserved: ${summary.duplicates}\nGraphic/sound mismatches: ${summary.mismatch}\nSettings: minMatches=${$('minMatches').value}; chunkSize=${$('chunkSize').value}; stripRtf=${$('stripRtf').checked}; dedupe=${$('dedupe').checked}; ignoreStop=${$('ignoreStop').checked}; vowels=${$('vowels').checked}; keepAllLines=${$('keepAllLines').checked}\n`
+  };
+  $('fileCount').textContent = summary.files;
+  $('lineCount').textContent = summary.lines;
+  $('phoneticCount').textContent = summary.alliterations;
+  $('mismatchCount').textContent = summary.mismatch;
+  $('outputBox').value = outputs[$('outputSelect').value] || outputs.readme;
+  renderTable(rows);
+  enableOutputs(true);
+  setStatus(`DONE: ${summary.alliterations} alliterations found; ${summary.review} review lines preserved; ${summary.duplicates} duplicate occurrences preserved.`);
+}
+$('outputSelect').addEventListener('change', () => { if (outputs) $('outputBox').value = outputs[$('outputSelect').value] || ''; });
+function enableOutputs(on){ ['zipBtn','phoneticTxtBtn','graphicTxtBtn','azTxtBtn','soundTxtBtn','csvBtn','mismatchBtn','reviewBtn','duplicatesBtn','logBtn','copyBtn','folderSaveBtn'].forEach(id => $(id).disabled = !on); }
+function renderPreview(rows){
+  if (!rows.length) { $('preview').innerHTML='<p class="small">No valid phrases found.</p>'; return; }
+  $('preview').innerHTML = `<table><thead><tr><th>Phrase</th><th>Graphic</th><th>Sound</th><th>Map</th><th>Flags</th></tr></thead><tbody>` + rows.map(r => `<tr><td>${esc(r.clean)}</td><td>${esc(r.graphic.key)}: ${esc(r.graphic.words.join(' '))}</td><td>${esc(r.phonetic.key)}: ${esc(r.phonetic.words.join(' '))}</td><td>${r.perWord.map(x=>`<span class="pill">${esc(x.word)} ${esc(x.graphic)}→${esc(x.phonetic)}</span>`).join(' ')}</td><td>${esc(r.flags.join(' | '))}</td></tr>`).join('') + `</tbody></table>`;
+}
+function renderTable(rows){
+  const sample = rows.slice(0, 300);
+  if (!sample.length) { $('tableWrap').innerHTML='<p class="small">No rows exported. Try checking “Keep non-alliteration lines too.”</p>'; return; }
+  $('tableWrap').innerHTML = `<p class="small">Showing first ${sample.length} of ${rows.length} rows.</p><table><thead><tr><th>Phrase</th><th>Graphic Letter</th><th>Phonetic Sound</th><th>Sound Words</th><th>Flags</th><th>Source</th></tr></thead><tbody>` + sample.map(r => `<tr><td>${esc(r.clean)}</td><td>${esc(r.graphic.key)}</td><td>${esc(r.phonetic.key)}</td><td>${esc(r.phonetic.words.join(' '))}</td><td>${esc(r.flags.join(' | '))}</td><td>${esc(r.sourceFile)}:${r.lineNo}</td></tr>`).join('') + `</tbody></table>`;
+}
+function downloadBlob(filename, text, mime='text/plain;charset=utf-8'){
+  const blob = text instanceof Blob ? text : new Blob([text], {type:mime});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url), 1500);
+}
+$('phoneticTxtBtn').addEventListener('click', () => downloadBlob('MASTER_ALLITERATIONS_PHONETIC.txt', outputs.phoneticMaster));
+$('graphicTxtBtn').addEventListener('click', () => downloadBlob('MASTER_ALLITERATIONS_GRAPHIC.txt', outputs.graphicMaster));
+$('azTxtBtn').addEventListener('click', () => downloadBlob('A_Z_COMBINED.txt', outputs.azCombined));
+$('soundTxtBtn').addEventListener('click', () => downloadBlob('PHONETIC_SOUND_COMBINED.txt', outputs.soundCombined));
+$('csvBtn').addEventListener('click', () => downloadBlob('MASTER_DUAL_GRAPHIC_PHONETIC_INDEX.csv', outputs.dualCsv, 'text/csv;charset=utf-8'));
+$('mismatchBtn').addEventListener('click', () => downloadBlob('PHONETIC_MISMATCH_REVIEW.csv', outputs.mismatchCsv, 'text/csv;charset=utf-8'));
+$('reviewBtn').addEventListener('click', () => downloadBlob('REVIEW_NOT_DELETED.txt', outputs.reviewTxt));
+$('duplicatesBtn').addEventListener('click', () => downloadBlob('EXACT_DUPLICATES.txt', outputs.duplicatesTxt));
+$('logBtn').addEventListener('click', () => downloadBlob('PROCESS_LOG.txt', outputs.log));
+$('copyBtn').addEventListener('click', async () => { try { await navigator.clipboard.writeText($('outputBox').value); setStatus('Copied selected output to clipboard.'); } catch(e){ $('outputBox').select(); document.execCommand('copy'); setStatus('Selected/copy fallback attempted.'); } });
+$('zipBtn').addEventListener('click', () => {
+  const files = makeOutputFileMap();
+  const blob = makeZipBlob(files);
+  downloadBlob('HORUS_AUTO_CHUNK_ALLITERATION_OUTPUTS.zip', blob, 'application/zip');
+});
+$('folderSaveBtn').addEventListener('click', async () => {
+  if (!window.showDirectoryPicker) { setStatus('Folder save is not available in this browser. Use TXT/CSV buttons or copy/paste.'); return; }
+  try {
+    const dir = await window.showDirectoryPicker();
+    const files = makeOutputFileMap();
+    for (const [name, content] of Object.entries(files)) {
+      const h = await dir.getFileHandle(name, {create:true});
+      const w = await h.createWritable(); await w.write(content); await w.close();
+    }
+    setStatus('Saved all outputs to chosen folder.');
+  } catch(e){ setStatus('Folder save cancelled or blocked. Use TXT/CSV buttons.'); }
+});
+function makeOutputFileMap(){
+  const files = {
+    'README_NEXT_STEPS.txt': outputs.readme,
+    'MASTER_ALLITERATIONS_PHONETIC.txt': outputs.phoneticMaster,
+    'MASTER_ALLITERATIONS_GRAPHIC.txt': outputs.graphicMaster,
+    'MASTER_DUAL_GRAPHIC_PHONETIC_INDEX.csv': outputs.dualCsv,
+    'PHONETIC_MISMATCH_REVIEW.csv': outputs.mismatchCsv,
+    'TRUE_AUDIO_EXTRA_MATCHES.csv': outputs.trueAudioCsv,
+    'FALSE_GRAPHIC_REVIEW.csv': outputs.falseGraphicCsv,
+    'REVIEW_NOT_DELETED.txt': outputs.reviewTxt,
+    'EXACT_DUPLICATES.txt': outputs.duplicatesTxt,
+    'A_Z_COMBINED.txt': outputs.azCombined,
+    'PHONETIC_SOUND_COMBINED.txt': outputs.soundCombined,
+    'PROCESS_LOG.txt': outputs.log
+  };
+  const letters = {};
+  for (let c=65;c<=90;c++) letters[String.fromCharCode(c)] = [];
+  for (const r of lastRows) { const k = r.graphic.key; if (letters[k]) letters[k].push(r.clean); }
+  for (const [k, arr] of Object.entries(letters)) files[`A_Z/${k}.txt`] = `[${k}]\n` + [...new Set(arr)].sort().join('\n') + '\n';
+  const soundGroups = new Map();
+  for (const r of lastRows.filter(x => x.phoneticCandidate)) { const k = r.phonetic.key || 'UNKNOWN'; if (!soundGroups.has(k)) soundGroups.set(k, []); soundGroups.get(k).push(r.clean); }
+  for (const [k, arr] of soundGroups.entries()) files[`PHONETIC_SOUND/${safeName(k)}.txt`] = `[${k}]\n` + [...new Set(arr)].sort().join('\n') + '\n';
+  return files;
+}
+function safeName(s){ return String(s).replace(/[^A-Z0-9_-]/gi,'_'); }
+
+// Tiny uncompressed ZIP builder, no external libraries.
+const crcTable = (()=>{let c, table=[]; for(let n=0;n<256;n++){c=n; for(let k=0;k<8;k++) c=((c&1)?(0xEDB88320^(c>>>1)):(c>>>1)); table[n]=c>>>0;} return table;})();
+function crc32(str){ const data = new TextEncoder().encode(str); let crc = 0 ^ (-1); for (let i=0;i<data.length;i++) crc = (crc>>>8) ^ crcTable[(crc ^ data[i]) & 0xFF]; return (crc ^ (-1)) >>> 0; }
+function u16(n){ return String.fromCharCode(n & 255, (n>>>8)&255); }
+function u32(n){ return String.fromCharCode(n & 255, (n>>>8)&255, (n>>>16)&255, (n>>>24)&255); }
+function dosTimeDate(){ const d = new Date(); const time = (d.getHours()<<11) | (d.getMinutes()<<5) | Math.floor(d.getSeconds()/2); const date = ((d.getFullYear()-1980)<<9) | ((d.getMonth()+1)<<5) | d.getDate(); return {time,date}; }
+function makeZipBlob(files){
+  const enc = new TextEncoder(); let localParts=[], centralParts=[], offset=0; const dt=dosTimeDate();
+  for (const [name, content] of Object.entries(files)) {
+    const data = enc.encode(content); const nameBytes = enc.encode(name); const crc = crc32(content); const size = data.length;
+    const localHeader = 'PK\x03\x04' + u16(20) + u16(0) + u16(0) + u16(dt.time) + u16(dt.date) + u32(crc) + u32(size) + u32(size) + u16(nameBytes.length) + u16(0);
+    localParts.push(enc.encode(localHeader), nameBytes, data);
+    const central = 'PK\x01\x02' + u16(20) + u16(20) + u16(0) + u16(0) + u16(dt.time) + u16(dt.date) + u32(crc) + u32(size) + u32(size) + u16(nameBytes.length) + u16(0) + u16(0) + u16(0) + u16(0) + u32(0) + u32(offset);
+    centralParts.push(enc.encode(central), nameBytes);
+    offset += localHeader.length + nameBytes.length + size;
+  }
+  const centralSize = centralParts.reduce((a,p)=>a+p.length,0); const centralOffset = offset;
+  const end = 'PK\x05\x06' + u16(0)+u16(0)+u16(Object.keys(files).length)+u16(Object.keys(files).length)+u32(centralSize)+u32(centralOffset)+u16(0);
+  return new Blob([...localParts, ...centralParts, enc.encode(end)], {type:'application/zip'});
+}
+
+renderPreview([analyzePhrase('Pneumatic parade of night knights','DEMO',1), analyzePhrase('Chef chair cyclone cold','DEMO',2)].filter(Boolean));
+</script>
+</body>
+</html>
